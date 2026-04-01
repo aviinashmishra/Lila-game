@@ -1,139 +1,201 @@
-# LILA BLACK - Player Journey Visualization Tool
+# LILA BLACK — Player Journey Visualization Tool
 
-A web-based visualization tool for Level Designers to explore player behavior on game maps.
+> A browser-based replay and heat-map tool for level designers to explore player behavior on game maps.
+> Filter by date, map, and match. Scrub a timeline. Toggle bots. Switch between path view, kill zones, and traffic density.
+
+**Live demo:** *(Deploy URL goes here — see [Deployment](#deployment) section below)*
+
+---
 
 ## Tech Stack
 
-- **Frontend:** React + Vite
-- **Map Library:** Leaflet.js with react-leaflet
-- **Data Processing:** Python (PyArrow for parquet, JSON for output)
-- **Deployment:** Static files (Vercel-ready)
+| Layer | Technology | Purpose |
+|---|---|---|
+| **Frontend** | React 19 + Vite 8 | Fast dev server, JSX-based UI |
+| **Map rendering** | Leaflet.js + react-leaflet | `CRS.Simple` turns game minimaps into zoomable/pannable canvases with heat-layer support |
+| **Data pipeline** | Python 3 + PyArrow | Reads `.nakama-0` parquet files, converts coords, groups by match, writes JSON |
+| **Server** | Express.js | Serves the built SPA + `/output/` JSON tree + `/minimaps/` images from one Node process |
+| **Containerisation** | Docker (node:20-alpine) | One-command deploy to Render, Railway, Fly.io, or any Docker host |
+
+---
 
 ## Quick Start
 
 ### Prerequisites
-- Node.js 18+
-- Python 3.8+
 
-### Setup
+- **Node.js 20+** (for frontend & server)
+- **Python 3.8+** with `pyarrow` (only needed if re-processing raw data)
+
+### 1. Install & run in dev mode
 
 ```bash
-# 1. Install frontend dependencies
-cd frontend
+# Clone the repo
+git clone https://github.com/YOUR_USERNAME/Lila-game.git
+cd Lila-game
+
+# Install root (Express) dependencies
 npm install
 
-# 2. Build the project
-npm run build
-
-# 3. Preview locally
-npm run preview
+# Start the Vite dev server (frontend only)
+npm run dev
+# → http://localhost:5173
 ```
 
-### Data Processing (already done)
+> The dev server proxies `/output/` and `/minimaps/` from `frontend/public/`, so no separate backend is needed during development.
 
-The processed data is in `frontend/public/output/`. To reprocess:
+### 2. Build for production
 
 ```bash
-python process_data.py
-python build_index.py
-cp -r output/* frontend/public/output/
+# Builds the React app into frontend/dist/
+npm run build
+
+# Start the Express server (serves built SPA + data)
+npm start
+# → http://localhost:10000
 ```
 
-## Workflow: From Raw Data to Visualization
+### 3. Docker (optional)
 
-```
-┌─────────────────┐     ┌──────────────────┐     ┌─────────────────┐
-│   Raw Parquet   │────▶│  Python Process  │────▶│   JSON Output   │
-│   Files (.nakama)│     │  (process_data.py)│    │   (matches)     │
-└─────────────────┘     └──────────────────┘     └─────────────────┘
-                                                          │
-                                                          ▼
-┌─────────────────┐     ┌──────────────────┐     ┌─────────────────┐
-│   Leaflet.js    │◀────│  React Frontend  │◀────│    JSON Fetch   │
-│   Map Render    │     │  (MapViewer)     │     │   (on demand)   │
-└─────────────────┘     └──────────────────┘     └─────────────────┘
+```bash
+docker build -t lila-black .
+docker run -p 10000:10000 lila-black
+# → http://localhost:10000
 ```
 
-### Step 1: Raw Data (Parquet)
-- Source: `player_data/February_*/` directories
-- Format: `.nakama-*` files (parquet format)
-- Contains: Player position events, kills, deaths, loot within matches
-
-### Step 2: Data Processing (Python)
-- Script: `process_data.py`
-- Operations:
-  1. Read all parquet files from `player_data/`
-  2. Decode game events (Position, Kill, Death, Loot, Storm)
-  3. Convert world coordinates (x, z) to pixel coordinates for each map
-  4. Group events by match_id
-  5. Downsample position events to 2s intervals
-  6. Detect human vs bot players (UUID vs numeric ID)
-  7. Export to JSON files in `output/`
-
-- Script: `build_index.py`
-- Operations:
-  1. Scan processed JSON files
-  2. Build index with metadata (date, map, player count, match ID)
-  3. Output to `output/index.json`
-
-### Step 3: Frontend (React + Leaflet)
-- Loads `output/index.json` on startup for match filtering
-- Fetches individual match JSON files on demand
-- Renders:
-  - Player paths (solid lines for humans, dotted for bots)
-  - Event markers (kills, deaths, loot, storm deaths)
-  - Heatmaps for kill/death density
-  - Timeline playback with speed control
-
-## Features
-
-- **Map Visualization:** Display player paths on minimaps (AmbroseValley, GrandRift, Lockdown)
-- **Human/Bot Distinction:** Humans shown with solid colored lines, bots with dotted gray lines
-- **Event Markers:** Kill (red), Death (purple), Loot (gold), Storm (purple X)
-- **Filtering:** Filter by date, map, and match
-- **Timeline Playback:** Play/pause with speed control (1x, 2x, 5x)
-- **Heatmaps:** Kill zones, death zones, traffic density
-
-## Project Structure
-
-```
-/
-├── player_data/          # Original parquet data
-│   ├── February_11/
-│   └── February_14/
-├── output/               # Processed JSON files
-│   ├── index.json        # Match index
-│   └── February_14/      # Match data by date
-├── frontend/             # React application
-│   ├── src/
-│   │   ├── components/   # MapViewer, FilterPanel, etc.
-│   │   ├── App.jsx       # Main app
-│   │   └── App.css       # Styles
-│   └── public/
-│       ├── output/       # Match JSON files
-│       └── minimaps/     # Map images
-├── process_data.py       # Data pipeline (parquet → JSON)
-├── build_index.py        # Build match index
-├── ARCHITECTURE.md       # Architecture docs
-└── INSIGHTS.md           # Game insights
-```
+---
 
 ## Environment Variables
 
-None required. All data is preprocessed and served statically.
+**None required.** All data is preprocessed and bundled statically.
+
+If you self-host and want to change the port:
+
+| Variable | Default | Description |
+|---|---|---|
+| `PORT` | `10000` | Port the Express server listens on |
+
+---
+
+## Data Processing (already done — only needed to reprocess)
+
+The processed data is already in `frontend/public/output/`. To rebuild from raw parquet:
+
+```bash
+# Install Python dependencies
+pip install pyarrow
+
+# Step 1: Process raw parquet → per-match JSON
+python process_data.py
+
+# Step 2: Build match index
+python build_index.py
+
+# Step 3: Copy into frontend public dir (Windows)
+xcopy /E /I output frontend\public\output
+
+# (macOS/Linux)
+cp -r output/* frontend/public/output/
+```
+
+---
 
 ## Deployment
 
-The built files in `frontend/dist/` can be deployed to any static hosting:
+### Option A — Render (recommended, free tier available)
+
+1. Push this repo to GitHub
+2. Go to [render.com](https://render.com) → **New → Web Service**
+3. Connect your GitHub repo
+4. Set:
+   - **Build command:** `npm run build`
+   - **Start command:** `npm start`
+   - **Node version:** 20
+5. Click **Deploy** — Render will install deps, build the frontend, and start the server
+
+### Option B — Railway / Fly.io (Docker)
+
+Both platforms auto-detect the `Dockerfile`:
 
 ```bash
-# Deploy to Vercel
+# Railway
+railway up
+
+# Fly.io
+fly launch
+fly deploy
+```
+
+### Option C — Vercel (frontend only)
+
+If you only want the UI on Vercel and don't need the `/output/` data served dynamically:
+
+```bash
 cd frontend
 vercel deploy --prod
 ```
 
+> You'll need to host the `output/` JSON files on an external CDN (S3, Cloudflare R2, etc.) and update the fetch URLs in `App.jsx`.
+
+---
+
+## Project Structure
+
+```
+Lila-game/
+├── player_data/                # Original parquet data (read-only source)
+│   ├── February_10/            # 437 files (~2.85 MB)
+│   ├── February_11/            # 293 files
+│   ├── February_12/            # 268 files
+│   ├── February_13/            # 166 files
+│   ├── February_14/            # 79 files (partial day)
+│   └── minimaps/               # AmbroseValley, GrandRift, Lockdown map images
+├── output/                     # Processed JSON (checked in, one file per match)
+│   ├── index.json              # Match index with metadata
+│   └── February_*/             # Match JSON files grouped by date
+├── frontend/                   # React application
+│   ├── src/
+│   │   ├── App.jsx             # Main app: state, filters, playback
+│   │   ├── App.css             # Global styles
+│   │   ├── components/
+│   │   │   ├── MapViewer.jsx   # Leaflet map, paths, markers, heat-maps
+│   │   │   ├── FilterPanel.jsx # Date / map / match selectors
+│   │   │   ├── TimelineSlider.jsx # Scrub bar
+│   │   │   └── Legend.jsx      # Event legend
+│   │   └── main.jsx
+│   └── public/
+│       ├── output/             # Symlinked / copied match JSON
+│       └── minimaps/           # Symlinked / copied minimap images
+├── process_data.py             # Parquet → JSON pipeline
+├── build_index.py              # Builds output/index.json
+├── server.js                   # Express server (prod)
+├── Dockerfile                  # Docker image definition
+├── ARCHITECTURE.md             # Architecture & design decisions
+└── INSIGHTS.md                 # Game insights from the data
+```
+
+---
+
+## Features
+
+| Feature | Description |
+|---|---|
+| **Map overlay** | Real minimap images for all 3 maps |
+| **Player paths** | Solid colored lines for humans, dotted grey for bots |
+| **Event markers** | 💀 Kill (red), 💀 Death (purple), ⚡ Storm kill (magenta), 📦 Loot (gold) |
+| **Timeline playback** | Play/pause with 0.25×, 0.5×, 1×, 1.5× speed |
+| **Filtering** | By date (Feb 10–14), map, and individual match |
+| **Human/Bot toggle** | Show/hide each population independently |
+| **Heat-maps** | Kill density, death density, traffic density overlays |
+| **Match stats** | Human/bot player counts shown in footer |
+
+---
+
 ## Data Notes
 
-- Timestamps are normalized to match-relative milliseconds
-- Position events are downsampled to 2s intervals
-- Bot detection uses UUID format (human) vs numeric (bot)
+- Raw files are Apache Parquet despite the `.nakama-0` extension — any parquet reader works
+- `ts` timestamps represent **time within the match**, not wall-clock time
+- Bot detection: numeric `user_id` (e.g., `1440`) = bot; UUID = human
+- `y` column in parquet is elevation — ignored for 2D mapping (use `x` and `z` only)
+- February 14 is a **partial day** (data collection still ongoing)
+- See [ARCHITECTURE.md](ARCHITECTURE.md) for coordinate mapping formula
+- See [INSIGHTS.md](INSIGHTS.md) for data-backed level design recommendations
